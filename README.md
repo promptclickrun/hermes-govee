@@ -33,7 +33,7 @@ Only lights are supported. Heaters, plugs and other appliances are deliberately 
 ## Requirements
 
 - A **Govee API key**. Request one in the Govee Home app under Profile > Settings > Apply for API Key; Govee emails it to you. Save it as `GOVEE_API_KEY`. `hermes plugins install` prompts for it.
-- Hermes 0.21.2 or later. No Python dependencies; it uses only the standard library.
+- Hermes 1.1.0 or later for plugin 0.2.0. Use 0.1.0 on older Hermes (0.21.2+). No extra packages are needed.
 
 ## Install
 
@@ -59,9 +59,12 @@ The tool shows up in your next session.
 
 ## Development
 
+Run in the Python environment of Hermes 1.1.0 or newer.
+
 ```bash
 python -m unittest discover -s tests
-hermes plugins validate . --install-deps
+hermes plugins manifest . --check
+hermes plugins validate . --require-sdk
 ```
 
 Tests use made-up devices and a fake transport. They never touch a real light or the network.

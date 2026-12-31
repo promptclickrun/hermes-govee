@@ -7,7 +7,12 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from pathlib import Path
+from typing import Literal
+
+from hermes_sdk import Plugin, ToolCall, ToolParams
+from pydantic import Field
+
+plugin = Plugin()
 
 BASE_URL = 'https://openapi.api.govee.com/router/api/v1'
 ACTIONS = {
@@ -38,9 +43,6 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class GoveeClient:
     def __init__(self, api_key=None, transport=None, sleep=time.sleep):
-        if api_key is None:
-            from agent.secret_scope import get_secret
-            api_key = get_secret('GOVEE_API_KEY')
         if not api_key:
             raise GoveeError('GOVEE_API_KEY is missing. Request it through secure input.')
         self._key = api_key
@@ -183,35 +185,19 @@ class GoveeClient:
         return result
 
 
-DESCRIPTION = (
-    'Discover and control Govee lights using the saved GOVEE_API_KEY. '
-    'Actions: list, state, scenes, power (boolean), brightness (integer percent), '
-    'color (#RRGGBB), temperature (integer Kelvin), scene (exact scene name). '
-    'Use a light name or exact device ID from list. Change only lights the person requested. '
-    'Read-back is automatic: accepted does not mean verified. Read govee:lights for details.'
-)
-SCHEMA = {
-    'name': 'govee_lights', 'description': DESCRIPTION,
-    'parameters': {
-        'type': 'object', 'additionalProperties': False,
-        'properties': {
-            'action': {'type': 'string', 'enum': ['list', 'state', 'scenes', *ACTIONS]},
-            'device': {'type': 'string', 'description': 'Exact device ID or unambiguous light name.'},
-            'value': {'anyOf': [{'type': 'boolean'}, {'type': 'integer'}, {'type': 'string'}]},
-        },
-        'required': ['action'],
-    },
-}
+class LightParams(ToolParams):
+    action: Literal["list", "state", "scenes", "power", "brightness", "color", "temperature", "scene"]
+    device: str = Field(default_factory=str, description="Exact device ID or unambiguous light name.")
+    value: bool | int | str = Field(default_factory=str)
 
 
-def govee_lights(args=None, **kwargs):
-    params = dict(args or {})
-    params.update(kwargs)
+@plugin.tool(toolset="govee", emoji="💡", requires_env=("GOVEE_API_KEY",))
+def govee_lights(ctx: ToolCall, args: LightParams) -> str:
+    """Discover and control Govee lights using the saved GOVEE_API_KEY. Actions: list, state, scenes, power (boolean), brightness (integer percent), color (#RRGGBB), temperature (integer Kelvin), scene (exact scene name). Use a light name or exact device ID from list. Change only lights the person requested. Read-back is automatic: accepted does not mean verified. Read govee:lights for details."""
+    params = args.model_dump(exclude_unset=True)
     try:
-        action = params.get('action')
-        if action not in ('list', 'state', 'scenes', *ACTIONS):
-            raise ValueError('Unknown action')
-        client = GoveeClient()
+        action = args.action
+        client = GoveeClient(ctx.services.secrets.get("GOVEE_API_KEY"))
         if action == 'list':
             result = {'ok': True, 'lights': client.lights()}
         elif action in ('state', 'scenes'):
@@ -226,8 +212,5 @@ def govee_lights(args=None, **kwargs):
         return json.dumps({'ok': False, 'error': message})
 
 
-def register(ctx):
-    ctx.register_tool(name='govee_lights', toolset='govee', schema=SCHEMA,
-                      handler=govee_lights, description=DESCRIPTION, emoji='💡')
-    ctx.register_skill('lights', Path(__file__).parent / 'skills/lights/SKILL.md',
-                       description='Use when discovering or controlling Govee lights.')
+plugin.skill("lights", "skills/lights/SKILL.md",
+             description="Use when discovering or controlling Govee lights.")
