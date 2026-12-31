@@ -1,11 +1,11 @@
 name: govee
-version: 0.1.0
+version: 0.2.0
 description: Discover and control Govee lights with capability validation and state read-back.
 author: PromptClickRun
 license: Apache-2.0
 homepage: https://github.com/promptclickrun/hermes-govee
 manifest_version: 2
-requires_hermes: ">=0.21.2"
+requires_hermes: ">=1.1.0"
 tags: [govee, lights, smart-home, lighting]
 provides_tools:
   - govee_lights

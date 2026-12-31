@@ -177,17 +177,6 @@ class SafetyTests(unittest.TestCase):
         with self.assertRaises(g.GoveeError):
             g.NoRedirect().redirect_request(request, None, 302, 'redirect', {}, 'https://example.invalid')
 
-    def test_key_resolves_from_active_profile_scope(self):
-        g = load_plugin()
-        import types
-        secret = types.ModuleType('agent.secret_scope')
-        from unittest.mock import Mock
-        secret.get_secret = Mock(return_value='fake-test-key')
-        with patch.dict(sys.modules, {'agent': types.ModuleType('agent'), 'agent.secret_scope': secret}):
-            client = g.GoveeClient(transport=lambda *a, **k: Response({'code': 200, 'data': []}))
-            self.assertEqual(client.lights(), [])
-        secret.get_secret.assert_called_once_with('GOVEE_API_KEY')
-
     def test_offline_state_is_never_verified_even_if_value_matches(self):
         g = load_plugin()
         client = g.GoveeClient(api_key='fake-test-key', sleep=lambda _: None)
@@ -202,19 +191,26 @@ class SafetyTests(unittest.TestCase):
 
 
 class RegistrationTests(unittest.TestCase):
-    def test_plugin_registers_tool_and_skill_and_list_handler(self):
+    def test_sdk_profile_key_and_list(self):
+        from hermes_sdk.testing import FakeServices, TestHost
         g = load_plugin()
-        from unittest.mock import Mock
-        ctx = Mock()
-        g.register(ctx)
-        self.assertEqual(ctx.register_tool.call_args.kwargs['name'], 'govee_lights')
-        self.assertEqual(ctx.register_skill.call_args.args[0], 'lights')
-        with patch.object(g, 'GoveeClient') as factory:
-            factory.return_value.lights.return_value = [{'device': 'test-light'}]
-            result = json.loads(g.govee_lights({'action': 'list'}))
-        self.assertTrue(result['ok'])
-        self.assertEqual(result['lights'][0]['device'], 'test-light')
+        self.assertFalse(hasattr(g, "register"))
+        tool, = g.plugin.tools
+        self.assertEqual((tool.name, tool.toolset), ("govee_lights", "govee"))
+        self.assertEqual(tool.schema["parameters"]["required"], ["action"])
+        with patch("urllib.request.build_opener") as opener:
+            with TestHost(g.plugin) as host:
+                result = json.loads(host.call_tool(tool.name, {"action": "list"}))
+                self.assertFalse(result["ok"])
+                opener.assert_not_called()
+            opener.return_value.open.return_value = Response({"code": 200, "data": []})
+            services = FakeServices(secrets={"GOVEE_API_KEY": "profile-key"})
+            with TestHost(g.plugin, services=services) as host:
+                result = json.loads(host.call_tool(tool.name, {"action": "list"}))
+                self.assertEqual(result, {"ok": True, "lights": []})
+                request = opener.return_value.open.call_args.args[0]
+                self.assertEqual(request.get_header("Govee-api-key"), "profile-key")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()
